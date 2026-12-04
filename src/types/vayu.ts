@@ -40,18 +40,19 @@ export interface ExtractedContext {
   hindiActionSummary: string[];
   extractionNote: string;
   fallbackUsed?: boolean;
+  modelUsed?: string;
 }
 
 export interface WhatIfControls {
-  shiftAiringWindow: boolean; // Shift window to 1-5 PM
+  shiftAiringWindow: boolean;
   maskGrade: MaskGrade;
   indoorControl: IndoorControl;
   removeSmokeAndSweep: boolean;
 }
 
 export interface HourlyExposurePoint {
-  hour: number; // 0 to 23
-  label: string; // e.g. "07:00"
+  hour: number;
+  label: string;
   outdoorPm25: number;
   baselineIndoorPm25: number;
   optimizedIndoorPm25: number;
@@ -80,8 +81,19 @@ export interface RoutineSlot {
   rationale: string;
 }
 
+export interface TelemetryInfo {
+  modelUsed: string;
+  latencyMs: number;
+  cacheStatus: 'LOCAL' | 'HIT' | 'MISS' | 'FALLBACK';
+  piiCounts: { phones: number; ids: number; emails: number; total: number };
+}
+
 export interface AnalysisResult {
   inputs: UserInput;
+  effectiveAqi: number;
+  basePm25: number;
+  whoLimitRatioBaseline: number;
+  whoLimitRatioOptimized: number;
   extracted: ExtractedContext;
   whatIf: WhatIfControls;
   grapStage: string;
@@ -95,10 +107,5 @@ export interface AnalysisResult {
   hourlyCurve: HourlyExposurePoint[];
   safeguards: SafeguardAlert[];
   routineSlots: RoutineSlot[];
-  telemetry: {
-    modelUsed: string;
-    latencyMs: number;
-    cacheStatus: 'HIT' | 'MISS' | 'FALLBACK';
-    piiCounts: { phones: number; ids: number; emails: number; total: number };
-  };
+  telemetry: TelemetryInfo;
 }

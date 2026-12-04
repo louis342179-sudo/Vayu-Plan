@@ -47,7 +47,7 @@ export const PRESETS: PresetItem[] = [
     id: 'bengaluru_safe_68',
     title: 'Bengaluru / Post-Rain Delhi (AQI 68)',
     subtitle: 'Healthy Adult in Satisfactory Air',
-    badge: 'Safe Negative Control',
+    badge: 'Low-Risk Baseline',
     input: {
       presetId: 'bengaluru_safe_68',
       cityName: 'Bengaluru (Indiranagar)',

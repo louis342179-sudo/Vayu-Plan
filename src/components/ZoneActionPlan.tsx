@@ -1,7 +1,19 @@
 import React, { useState } from 'react';
 import { AnalysisResult } from '../types/vayu';
 import { formatWhatsAppCard, formatTextExport } from '../logic/engine';
-import { ShieldCheck, Volume2, VolumeX, Copy, Download, Printer, Check, ChevronDown, ChevronUp, AlertCircle, Sparkles } from 'lucide-react';
+import {
+  ShieldCheck,
+  Volume2,
+  VolumeX,
+  Copy,
+  Download,
+  Printer,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  AlertCircle,
+  Sparkles,
+} from 'lucide-react';
 
 interface ZoneActionPlanProps {
   result: AnalysisResult;
@@ -9,14 +21,16 @@ interface ZoneActionPlanProps {
 
 export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string>('');
   const [copiedToast, setCopiedToast] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const hindiSummaryText = result.extracted.hindiActionSummary.join(' ');
 
   const handleSpeakHindi = () => {
-    if (!('speechSynthesis' in window)) {
-      alert('Speech synthesis is not supported in this browser.');
+    setVoiceStatus('');
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setVoiceStatus('Voice playback is not supported in this browser.');
       return;
     }
 
@@ -26,21 +40,55 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
       return;
     }
 
-    const utterance = new SpeechSynthesisUtterance(hindiSummaryText);
-    utterance.lang = 'hi-IN';
-    utterance.rate = 0.95;
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      const hindiVoice = voices.find((v) => v.lang.toLowerCase().startsWith('hi'));
+      const indianEnglishVoice = voices.find((v) => v.lang.toLowerCase() === 'en-in');
 
-    window.speechSynthesis.speak(utterance);
-    setIsSpeaking(true);
+      const utterance = new SpeechSynthesisUtterance(hindiSummaryText);
+      utterance.lang = hindiVoice ? hindiVoice.lang : indianEnglishVoice ? 'en-IN' : 'hi-IN';
+      if (hindiVoice) utterance.voice = hindiVoice;
+      utterance.rate = 0.95;
+      utterance.onend = () => setIsSpeaking(false);
+      utterance.onerror = () => {
+        setIsSpeaking(false);
+        setVoiceStatus('Audio device unavailable in headless/muted browser.');
+      };
+
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+      setIsSpeaking(true);
+    } catch {
+      setIsSpeaking(false);
+      setVoiceStatus('Could not start voice playback.');
+    }
   };
 
-  const handleCopyWhatsApp = () => {
+  const handleCopyWhatsApp = async () => {
     const text = formatWhatsAppCard(result);
-    navigator.clipboard.writeText(text);
-    setCopiedToast(true);
-    setTimeout(() => setCopiedToast(false), 2500);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+      setCopiedToast(true);
+      setTimeout(() => setCopiedToast(false), 2500);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        setCopiedToast(true);
+        setTimeout(() => setCopiedToast(false), 2500);
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
   };
 
   const handleDownloadTxt = () => {
@@ -49,7 +97,8 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `VayuPlan_Action_Report_${result.inputs.cityName.replace(/\s+/g, '_')}.txt`;
+    const citySlug = (result.inputs.cityName.trim() || 'Home').replace(/\s+/g, '_');
+    link.download = `VayuPlan_Action_Report_${citySlug}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -63,17 +112,18 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
   return (
     <div className="space-y-6">
       {/* 1-Click Hindi Action Card & Voice */}
-      <div className="bg-gradient-to-br from-teal-900 to-teal-950 text-white p-5 rounded-2xl shadow-md space-y-4">
-        <div className="flex items-center justify-between border-b border-teal-800 pb-3">
+      <div className="bg-gradient-to-br from-teal-900 to-teal-950 text-white p-4 sm:p-5 rounded-2xl shadow-md space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-800 pb-3">
           <div className="flex items-center space-x-2">
-            <ShieldCheck className="w-5 h-5 text-teal-300" />
+            <ShieldCheck className="w-5 h-5 text-teal-300 shrink-0" />
             <h3 className="font-bold text-sm sm:text-base text-white">1-Click Hindi Action Card (परिवार के लिए)</h3>
           </div>
           <button
+            type="button"
             onClick={handleSpeakHindi}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+            className={`no-print px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
               isSpeaking
-                ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse'
+                ? 'bg-rose-600 hover:bg-rose-700 text-white'
                 : 'bg-teal-700 hover:bg-teal-600 text-white'
             }`}
           >
@@ -91,6 +141,12 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
           </button>
         </div>
 
+        {voiceStatus && (
+          <p role="status" className="text-xs text-amber-200 bg-teal-900/80 px-3 py-1.5 rounded-lg border border-teal-700">
+            {voiceStatus}
+          </p>
+        )}
+
         <ul className="space-y-2 text-xs sm:text-sm text-teal-100 leading-relaxed">
           {result.extracted.hindiActionSummary.map((item, idx) => (
             <li key={idx} className="flex items-start space-x-2">
@@ -102,43 +158,51 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
           ))}
         </ul>
 
-        <div className="pt-2 flex flex-wrap gap-2">
+        <div className="no-print pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
           <button
+            type="button"
             onClick={handleCopyWhatsApp}
-            className="flex-1 py-2 px-3 bg-teal-800 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 shadow-xs"
+            className="py-2 px-3 bg-teal-800 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 shadow-xs cursor-pointer"
           >
             {copiedToast ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-            <span>{copiedToast ? 'Copied to Clipboard!' : 'Copy WhatsApp Family Card'}</span>
+            <span>{copiedToast ? 'Copied!' : 'Copy WhatsApp Card'}</span>
           </button>
           <button
+            type="button"
             onClick={handleDownloadTxt}
-            className="py-2 px-3 bg-teal-800/60 hover:bg-teal-800 text-white rounded-xl text-xs font-medium transition-all flex items-center space-x-1.5"
+            className="py-2 px-3 bg-teal-800/70 hover:bg-teal-800 text-white rounded-xl text-xs font-medium transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
             title="Download Report .txt"
           >
             <Download className="w-4 h-4" />
             <span>Download .txt</span>
           </button>
           <button
+            type="button"
             onClick={handlePrint}
-            className="py-2 px-3 bg-teal-800/60 hover:bg-teal-800 text-white rounded-xl text-xs font-medium transition-all flex items-center space-x-1.5"
+            className="py-2 px-3 bg-teal-800/70 hover:bg-teal-800 text-white rounded-xl text-xs font-medium transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
             title="Print Report"
           >
             <Printer className="w-4 h-4" />
-            <span>Print</span>
+            <span>Print Routine</span>
           </button>
         </div>
       </div>
 
       {/* Deterministic Missing Safeguards Radar */}
-      <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-        <div className="flex items-center space-x-2 border-b border-slate-100 pb-3">
-          <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center font-bold text-xs">
-            3
+      <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center space-x-2">
+            <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center font-bold text-xs shrink-0">
+              3
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm">Deterministic Missing Safeguards Radar</h3>
+              <p className="text-xs text-slate-600">Sentence-proximity habit audit & myth corrections</p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-bold text-slate-900 text-sm">Deterministic Missing Safeguards Radar</h3>
-            <p className="text-xs text-slate-500">Sentence-proximity habit audit & myth corrections</p>
-          </div>
+          <span className="text-[10px] font-mono font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+            0% AI · Local Rules
+          </span>
         </div>
 
         <div className="space-y-3">
@@ -153,7 +217,7 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
                   : 'border-slate-200 bg-slate-50/50'
               }`}
             >
-              <div className="flex items-start justify-between">
+              <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center space-x-2">
                   <AlertCircle
                     className={`w-4 h-4 shrink-0 ${
@@ -163,14 +227,14 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
                   <span className="font-bold text-xs text-slate-900">{s.title}</span>
                 </div>
                 {s.costInr > 0 && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 bg-white border border-slate-200 rounded-md text-slate-700 font-semibold">
+                  <span className="text-[10px] font-mono px-2 py-0.5 bg-white border border-slate-200 rounded-md text-slate-700 font-semibold shrink-0">
                     Est. ₹{s.costInr}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">{s.description}</p>
-              <div className="mt-2 text-xs font-semibold text-teal-800 bg-white/80 p-2 rounded-lg border border-teal-100">
-                👉 Correction: {s.correctedAction}
+              <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">{s.description}</p>
+              <div className="mt-2 text-xs font-semibold text-teal-900 bg-white/90 p-2 rounded-lg border border-teal-100">
+                Correction: {s.correctedAction}
               </div>
             </div>
           ))}
@@ -178,7 +242,7 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
       </div>
 
       {/* 24-Hr Time-Blocked Routine Timeline */}
-      <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
+      <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
         <h3 className="font-bold text-slate-900 text-sm border-b border-slate-100 pb-3">
           24-Hour Time-Blocked Family Routine
         </h3>
@@ -186,33 +250,35 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
         <div className="space-y-3">
           {result.routineSlots.map((slot, idx) => (
             <div key={idx} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-xs font-bold text-teal-800 bg-teal-50 px-2.5 py-1 rounded-md border border-teal-200">
                   {slot.timeWindow}
                 </span>
                 <span className="text-xs font-bold text-slate-900">{slot.phaseName}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                <div className="p-2.5 rounded-lg bg-rose-50/60 border border-rose-100 text-slate-700">
-                  <div className="font-bold text-[11px] text-rose-800 mb-0.5">❌ Baseline Habit:</div>
+                <div className="p-2.5 rounded-lg bg-rose-50/60 border border-rose-100 text-slate-800">
+                  <div className="font-bold text-[11px] text-rose-800 mb-0.5">Baseline Habit:</div>
                   {slot.baselineAction}
                 </div>
-                <div className="p-2.5 rounded-lg bg-emerald-50/60 border border-emerald-100 text-slate-700">
-                  <div className="font-bold text-[11px] text-emerald-800 mb-0.5">✅ VayuPlan Safe Action:</div>
+                <div className="p-2.5 rounded-lg bg-emerald-50/60 border border-emerald-100 text-slate-800">
+                  <div className="font-bold text-[11px] text-emerald-800 mb-0.5">VayuPlan Safe Action:</div>
                   {slot.safeAction}
                 </div>
               </div>
-              <p className="text-[11px] text-slate-500 italic">Rationale: {slot.rationale}</p>
+              <p className="text-[11px] text-slate-600 italic">Rationale: {slot.rationale}</p>
             </div>
           ))}
         </div>
       </div>
 
       {/* Collapsible "How AI Decided & Safety Check" Drawer */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="no-print bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <button
+          type="button"
           onClick={() => setDrawerOpen(!drawerOpen)}
-          className="w-full px-5 py-3.5 flex items-center justify-between bg-slate-50 hover:bg-slate-100 transition-colors text-xs font-bold text-slate-700"
+          aria-expanded={drawerOpen}
+          className="w-full px-5 py-3.5 flex items-center justify-between bg-slate-50 hover:bg-slate-100 transition-colors text-xs font-bold text-slate-700 cursor-pointer"
         >
           <div className="flex items-center space-x-2">
             <Sparkles className="w-4 h-4 text-teal-700" />
@@ -222,28 +288,31 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
         </button>
 
         {drawerOpen && (
-          <div className="p-5 border-t border-slate-200 space-y-3 text-xs text-slate-600 bg-slate-50/50">
-            <div className="flex justify-between">
+          <div className="p-5 border-t border-slate-200 space-y-3 text-xs text-slate-700 bg-slate-50/50">
+            <div className="flex flex-wrap justify-between gap-1">
               <span>Model Used:</span>
               <span className="font-mono font-bold text-slate-900">{result.telemetry.modelUsed}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-1">
               <span>Latency / Round-Trip:</span>
               <span className="font-mono font-bold text-slate-900">{result.telemetry.latencyMs} ms</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-1">
               <span>Cache Status:</span>
-              <span className="font-mono font-bold text-emerald-600">{result.telemetry.cacheStatus}</span>
+              <span className="font-mono font-bold text-emerald-700">{result.telemetry.cacheStatus}</span>
             </div>
-            <div className="flex justify-between">
-              <span>PII Masked locally:</span>
-              <span className="font-mono font-bold text-teal-700">
+            <div className="flex flex-wrap justify-between gap-1">
+              <span>PII Masked Locally:</span>
+              <span className="font-mono font-bold text-teal-800">
                 {result.telemetry.piiCounts.total} items ({result.telemetry.piiCounts.phones} phones,{' '}
                 {result.telemetry.piiCounts.ids} IDs, {result.telemetry.piiCounts.emails} emails)
               </span>
             </div>
-            <div className="pt-2 border-t border-slate-200 text-[11px] text-slate-500 leading-relaxed">
-              * Note: CPCB AQI $\leftrightarrow$ PM2.5 conversions, CAQM GRAP stage rules, and 24-hour diurnal lung dose curves are computed 100% deterministically in TypeScript. Gemini structured schema was used solely for unstructured Hinglish routine extraction.
+            <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-700">
+              <span className="font-semibold">AI Extraction Note (Guidance Only):</span> {result.extracted.extractionNote}
+            </div>
+            <div className="pt-2 border-t border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+              * Note: CPCB AQI ↔ PM2.5 conversions, CAQM GRAP stage rules, and 24-hour diurnal lung dose curves are computed 100% deterministically in TypeScript. Gemini structured schema is used solely for unstructured Hinglish routine and screenshot extraction.
             </div>
           </div>
         )}
