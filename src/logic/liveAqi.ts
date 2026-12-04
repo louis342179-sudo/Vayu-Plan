@@ -22,7 +22,7 @@ export interface LiveAirQualityResult {
 const REQUEST_TIMEOUT_MS = 6000;
 
 export function detectRegionGroupFromCoords(lat: number, lon: number): RegionGroup {
-  if (lat >= 28.2 && lat <= 28.95 && lon >= 76.75 && lon <= 77.65) {
+  if (lat >= 28.05 && lat <= 29.05 && lon >= 76.65 && lon <= 77.8) {
     return 'delhi_ncr';
   }
   if (lat >= 24.5 && lat <= 34.0 && lon >= 72.5 && lon <= 88.5) {
@@ -84,7 +84,15 @@ export async function fetchLiveAirQuality(lat: number, lon: number): Promise<Liv
 
   const data = await fetchJsonWithTimeout(url);
 
-  const rawPm25 = Number(data?.current?.pm2_5);
+  if (
+    data?.current?.pm2_5 === null ||
+    data?.current?.pm2_5 === undefined ||
+    !Number.isFinite(Number(data.current.pm2_5))
+  ) {
+    throw new Error('Live station PM2.5 unavailable');
+  }
+
+  const rawPm25 = Number(data.current.pm2_5);
   const pm25 = Number.isFinite(rawPm25) && rawPm25 >= 0 ? Math.round(rawPm25 * 10) / 10 : 0;
 
   const rawUsAqi = Number(data?.current?.us_aqi);

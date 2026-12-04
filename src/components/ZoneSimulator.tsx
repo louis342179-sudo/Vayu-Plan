@@ -124,7 +124,10 @@ export const ZoneSimulator: React.FC<ZoneSimulatorProps> = ({ result, onChangeWh
             <div className="text-lg sm:text-2xl font-black font-mono text-emerald-700 tabular-nums whitespace-nowrap">
               {doseReductionPercent}%
             </div>
-            <span className="text-[10px] text-slate-600">24-hr net drop</span>
+            <div className="text-[10px] text-slate-600">24-hr net drop</div>
+            <div className="text-[10px] font-medium text-emerald-800 mt-0.5">
+              ~{result.monthlyDoseAvoidedMg} mg PM2.5 avoided / 30 days
+            </div>
           </div>
         </div>
 
@@ -139,6 +142,11 @@ export const ZoneSimulator: React.FC<ZoneSimulatorProps> = ({ result, onChangeWh
               ₹{monthlyCostInr}
             </div>
             <span className="text-[10px] text-slate-600">Budget: ₹{result.inputs.monthlyBudgetInr}</span>
+            {monthlyCostInr > result.inputs.monthlyBudgetInr && (
+              <div className="text-[10px] font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded-md mt-1 border border-amber-200 leading-snug">
+                ₹{monthlyCostInr - result.inputs.monthlyBudgetInr} over budget — try DIY HEPA/Seal+Wet
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -172,6 +180,20 @@ export const ZoneSimulator: React.FC<ZoneSimulatorProps> = ({ result, onChangeWh
           <p className="text-xs text-teal-50 mt-1.5 leading-relaxed">{result.grapDetails}</p>
         </div>
       </div>
+
+      {effectiveAqi >= 301 && (
+        <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 space-y-2">
+          <div className="flex items-center space-x-2 text-rose-900 font-bold text-xs uppercase tracking-wider">
+            <ShieldAlert className="w-4 h-4 text-rose-700 shrink-0" />
+            <span>Right-Now 10-Min Relief Protocol</span>
+          </div>
+          <ul className="text-xs text-rose-950 space-y-1.5 list-disc list-inside">
+            <li>Seal bedroom and balcony door bottom gaps immediately with a damp rolled towel.</li>
+            <li>Stop all outdoor exertion and keep windows locked until the 1–5 PM mixing window.</li>
+            <li>Keep prescribed reliever inhalers accessible if asthmatic, elderly, or breathless.</li>
+          </ul>
+        </div>
+      )}
 
       {/* Interactive 24-Hr Diurnal Smog & Lung-Dose SVG Chart */}
       <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
@@ -316,7 +338,7 @@ export const ZoneSimulator: React.FC<ZoneSimulatorProps> = ({ result, onChangeWh
             <h3 className="font-bold text-slate-900 text-sm">Live What-If Protection Controls (Instant Recalc)</h3>
           </div>
           <span className="text-[10px] font-mono font-semibold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
-            0% AI · Local Physics
+            Instant Physics Calc
           </span>
         </div>
 

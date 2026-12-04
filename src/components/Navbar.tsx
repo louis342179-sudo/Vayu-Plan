@@ -13,7 +13,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onReset, lastModelUsed, apiStatu
       ? `Live Gemini AI (${lastModelUsed || 'gemini-3.5-flash-lite'})`
       : apiStatus === 'fallback'
       ? 'Demo Fallback Active'
-      : 'Local Rules Ready';
+      : 'Instant Mode · Run Audit for AI';
 
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">

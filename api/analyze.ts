@@ -114,6 +114,51 @@ const CACHE_TTL_MS = 60_000;
 const MAX_CACHE_SIZE = 100;
 const responseCache = new Map<string, CacheEntry>();
 
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 25;
+const RATE_LIMIT_MAX_IPS = 2000;
+const rateLimitMap = new Map<string, number[]>();
+
+function getClientIp(req: Request): string {
+  const forwarded = req.headers?.['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  if (Array.isArray(forwarded) && forwarded[0]) {
+    return String(forwarded[0]).split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || '127.0.0.1';
+}
+
+function isRateLimited(ip: string, now: number): boolean {
+  const cutoff = now - RATE_LIMIT_WINDOW_MS;
+  if (rateLimitMap.size >= RATE_LIMIT_MAX_IPS && !rateLimitMap.has(ip)) {
+    for (const [trackedIp, stamps] of rateLimitMap.entries()) {
+      const fresh = stamps.filter((t) => t > cutoff);
+      if (fresh.length === 0) {
+        rateLimitMap.delete(trackedIp);
+      } else {
+        rateLimitMap.set(trackedIp, fresh);
+      }
+    }
+    while (rateLimitMap.size >= RATE_LIMIT_MAX_IPS) {
+      const oldestIp = rateLimitMap.keys().next().value;
+      if (!oldestIp) break;
+      rateLimitMap.delete(oldestIp);
+    }
+  }
+
+  const existing = rateLimitMap.get(ip) || [];
+  const active = existing.filter((t) => t > cutoff);
+  if (active.length >= RATE_LIMIT_MAX_REQUESTS) {
+    rateLimitMap.set(ip, active);
+    return true;
+  }
+  active.push(now);
+  rateLimitMap.set(ip, active);
+  return false;
+}
+
 function buildFallbackPayload(
   body: z.infer<typeof AnalysisRequestSchema>,
   message: string,
@@ -169,6 +214,14 @@ export default async function handler(req: Request, res: Response) {
     return res.status(405).json({ error: 'Method not allowed. Use POST.' });
   }
 
+  const clientIp = getClientIp(req);
+  if (isRateLimited(clientIp, Date.now())) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json({
+      error: 'Too many requests. Please retry after 60 seconds.',
+    });
+  }
+
   const parseResult = AnalysisRequestSchema.safeParse(req.body);
   if (!parseResult.success) {
     return res.status(400).json({ error: 'Invalid request payload', details: parseResult.error.format() });
@@ -201,9 +254,9 @@ export default async function handler(req: Request, res: Response) {
   }
 
   let clientClosed = false;
-  if (typeof req.on === 'function') {
-    req.on('close', () => {
-      clientClosed = true;
+  if (typeof res.on === 'function') {
+    res.on('close', () => {
+      if (!res.writableEnded) clientClosed = true;
     });
   }
 

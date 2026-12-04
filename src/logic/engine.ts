@@ -48,6 +48,28 @@ export function convertAqiToPm25(aqi: number): number {
   return 500;
 }
 
+const US_EPA_BREAKPOINTS = [
+  { aqiLow: 0, aqiHigh: 50, pmLow: 0, pmHigh: 9.0 },
+  { aqiLow: 51, aqiHigh: 100, pmLow: 9.1, pmHigh: 35.4 },
+  { aqiLow: 101, aqiHigh: 150, pmLow: 35.5, pmHigh: 55.4 },
+  { aqiLow: 151, aqiHigh: 200, pmLow: 55.5, pmHigh: 125.4 },
+  { aqiLow: 201, aqiHigh: 300, pmLow: 125.5, pmHigh: 225.4 },
+  { aqiLow: 301, aqiHigh: 500, pmLow: 225.5, pmHigh: 325.4 },
+];
+
+export function convertUsEpaAqiToPm25(usAqi: number): number {
+  if (!Number.isFinite(usAqi) || usAqi <= 0) return 0;
+  if (usAqi > 500) return Math.round((325.5 + (usAqi - 500) * 0.5) * 10) / 10;
+  for (const bp of US_EPA_BREAKPOINTS) {
+    if (usAqi <= bp.aqiHigh) {
+      return Math.round(
+        (((bp.pmHigh - bp.pmLow) / (bp.aqiHigh - bp.aqiLow)) * (usAqi - bp.aqiLow) + bp.pmLow) * 10
+      ) / 10;
+    }
+  }
+  return 325.5;
+}
+
 export function getCpcbTier(aqi: number): { tier: string; colorClass: string; urgency: string } {
   if (aqi <= 50) return { tier: 'Good', colorClass: 'bg-emerald-600 text-white', urgency: 'Low / Safe' };
   if (aqi <= 100) return { tier: 'Satisfactory', colorClass: 'bg-teal-600 text-white', urgency: 'Low / Safe' };
@@ -405,7 +427,11 @@ export function generateSafeguards(
   return alerts;
 }
 
-export function generateRoutineSlots(effectiveAqi: number): RoutineSlot[] {
+export function generateRoutineSlots(
+  effectiveAqi: number,
+  vulnerability: string = 'healthy_adult',
+  hazards?: DetectedHazards
+): RoutineSlot[] {
   if (effectiveAqi <= 100) {
     return [
       {
@@ -438,13 +464,37 @@ export function generateRoutineSlots(effectiveAqi: number): RoutineSlot[] {
     ];
   }
 
+  let baselineMorning = 'Opening windows for fresh air; morning jogging outdoors; dry sweeping.';
+  let safeMorning = 'Swap outdoor morning run for indoor fitness/yoga; keep windows locked tight and wet-mop only.';
+  let baselineEvening = 'Evening strolls, outdoor markets, commuting without proper N95 respirators.';
+  let safeEvening = 'Swap evening outdoor cardio for indoor bodyweight workout; wear BIS-certified N95 for travel.';
+
+  if (vulnerability === 'outdoor_worker') {
+    baselineMorning = '2-wheeler commuting & field deliveries without N95 respirator during morning inversion.';
+    safeMorning = 'Wear sealed N95 respirator + full helmet visor during 2-wheeler commute; batch deliveries into afternoon.';
+    baselineEvening = 'Peak 9 PM 2-wheeler rides and late deliveries unmasked in heavy smog.';
+    safeEvening = 'Mandatory N95 + helmet visor protection during peak 9 PM rides; use anti-fog eye protection.';
+  } else if (vulnerability === 'elderly_asthmatic') {
+    baselineMorning = 'Morning park walk and opening windows for fresh air.';
+    safeMorning = 'Zero morning exertion outdoors; seal doors with a wet cloth and keep prescribed inhaler ready.';
+    baselineEvening = 'Evening walks without monitoring peak AQI.';
+    safeEvening = 'Rest indoors with wet-cloth door seal & purifier running; keep prescribed inhaler accessible.';
+  } else if (vulnerability === 'school_student') {
+    baselineMorning = 'Early morning school bus transit and outdoor assembly unmasked.';
+    safeMorning = hazards?.boardExamStudent
+      ? 'Class 10/12 board exams run offline even in CAQM Stage III/IV—wear tight-fit N95 during school transit.'
+      : 'Follow CAQM Stage III/IV hybrid school suspension if NCR; wear N95 for Class 10/12 board offline travel.';
+    baselineEvening = 'Outdoor play after school hours.';
+    safeEvening = 'Indoor studies and homework; avoid outdoor sports grounds during secondary smog surge.';
+  }
+
   return [
     {
       timeWindow: '06:00 – 09:00',
       phaseName: 'Morning Inversion Peak',
       iconName: 'AlertTriangle',
-      baselineAction: 'Opening windows for fresh air; morning jogging outdoors; dry sweeping.',
-      safeAction: 'Keep windows locked tight; indoor yoga/stretching only; wet mopping exclusively.',
+      baselineAction: baselineMorning,
+      safeAction: safeMorning,
       exposureRisk: 'High',
       rationale: 'Morning thermal inversion traps vehicular exhaust and particulate matter close to ground level.',
     },
@@ -461,8 +511,8 @@ export function generateRoutineSlots(effectiveAqi: number): RoutineSlot[] {
       timeWindow: '18:00 – 22:00',
       phaseName: 'Evening Smog Surge',
       iconName: 'CloudFog',
-      baselineAction: 'Evening strolls, outdoor markets, commuting without proper N95 respirators.',
-      safeAction: 'Wear BIS-certified N95 masks for unavoidable outdoor travel; run purifiers on high.',
+      baselineAction: baselineEvening,
+      safeAction: safeEvening,
       exposureRisk: 'High',
       rationale: 'Cooling evening air causes a secondary inversion spike coupled with heavy diesel truck traffic.',
     },
@@ -523,12 +573,17 @@ export function calculateAnalysis(
     input.liveHourlyPm25
   );
   const safeguards = generateSafeguards(mergedHazards, whatIf, effectiveAqi);
-  const routineSlots = generateRoutineSlots(effectiveAqi);
+  const routineSlots = generateRoutineSlots(effectiveAqi, input.vulnerability, mergedHazards);
 
   const reduction =
     sim.baselineDailyDoseUg > 0
       ? Math.max(0, Math.round(((sim.baselineDailyDoseUg - sim.optimizedDailyDoseUg) / sim.baselineDailyDoseUg) * 100))
       : 0;
+
+  const monthlyDoseAvoidedMg = Math.max(
+    0,
+    Math.round((((sim.baselineDailyDoseUg - sim.optimizedDailyDoseUg) * 30) / 1000) * 10) / 10
+  );
 
   let monthlyCost = 0;
   if (effectiveAqi > 100) {
@@ -555,6 +610,7 @@ export function calculateAnalysis(
     baselineDailyDoseUg: sim.baselineDailyDoseUg,
     optimizedDailyDoseUg: sim.optimizedDailyDoseUg,
     doseReductionPercent: reduction,
+    monthlyDoseAvoidedMg,
     monthlyCostInr: monthlyCost,
     hourlyCurve: sim.hourlyCurve,
     safeguards,
@@ -568,13 +624,16 @@ export function calculateAnalysis(
   };
 }
 
-export function formatWhatsAppCard(result: AnalysisResult): string {
+export function formatWhatsAppCard(result: AnalysisResult, lang: 'en' | 'hi' = 'en'): string {
+  if (lang === 'hi') {
+    return formatHindiWhatsAppCard(result);
+  }
   const cityLabel = result.inputs.cityName.trim() || 'My Home';
   return `🌿 *VAYUPLAN FAMILY ACTION CARD* 🌿
 📍 *City:* ${cityLabel} | CPCB AQI: *${result.effectiveAqi}* (${result.cpcbTier})
 🛡️ *CAQM Status:* ${result.grapStage}
 
-📉 *Exposure Reduction:* *${result.doseReductionPercent}%* lower lung dose achieved!
+📉 *Exposure Reduction:* *${result.doseReductionPercent}%* lower lung dose (~${result.monthlyDoseAvoidedMg} mg PM2.5 avoided/mo)!
 💰 *Monthly Protection Cost:* ₹${result.monthlyCostInr}
 
 ⏰ *TODAY'S CRITICAL RULES:*
@@ -611,4 +670,20 @@ ${result.safeguards.map((s, i) => `${i + 1}. [${s.severity.toUpperCase()}] ${s.t
 ${result.routineSlots.map((r) => `[${r.timeWindow}] ${r.phaseName}\n- Action: ${r.safeAction}\n- Rationale: ${r.rationale}`).join('\n\n')}
 ========================================
 Generated by VayuPlan Engine`;
+}
+
+export function formatHindiWhatsAppCard(result: AnalysisResult): string {
+  const cityLabel = result.inputs.cityName.trim() || 'मेरा घर';
+  const bullets = result.extracted.hindiActionSummary.map((b, i) => `${i + 1}️⃣ ${b}`).join('\n');
+  return `🌿 *वायुप्लान परिवार एक्शन कार्ड* 🌿
+📍 *शहर/क्षेत्र:* ${cityLabel} | CPCB AQI: *${result.effectiveAqi}* (${result.cpcbTier})
+🛡️ *CAQM GRAP:* ${result.grapStage}
+
+📉 *फेफड़ों के प्रदूषण में कमी:* *${result.doseReductionPercent}%* की सुरक्षा हासिल!
+💰 *मासिक सुरक्षा लागत:* ₹${result.monthlyCostInr}
+
+📝 *आज के मुख्य निर्देश:*
+${bullets}
+
+_VayuPlan AI & Deterministic Engine द्वारा सुरक्षित रूप से जनरेट किया गया।_`;
 }

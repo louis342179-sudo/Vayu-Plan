@@ -265,7 +265,7 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
           <div className="flex-1 flex space-x-1.5 min-w-[160px]">
             <input
               type="text"
-              aria-label="Search City (Live AQI)"
+              aria-label="Search city"
               value={cityQuery}
               onChange={(e) => setCityQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -274,7 +274,7 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
                   void handleSearchCity();
                 }
               }}
-              placeholder="Search City (Live AQI)"
+              placeholder="Search city..."
               className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
             <button
@@ -549,24 +549,26 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
       </div>
 
       {/* Generate Action Button */}
-      <button
-        type="button"
-        onClick={onGenerate}
-        disabled={isGenerating}
-        className="w-full py-3 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-400 text-white rounded-xl text-sm font-bold shadow-sm transition-all flex items-center justify-center space-x-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
-      >
-        {isGenerating ? (
-          <>
-            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            <span>Analyzing Pollution & Simulating Exposure...</span>
-          </>
-        ) : (
-          <>
-            <Sparkles className="w-4 h-4" />
-            <span>Audit Routine & Simulate 24-Hr Smog Shield</span>
-          </>
-        )}
-      </button>
+      <div className="sticky bottom-0 bg-white/95 backdrop-blur-xs pt-3 pb-1 border-t border-slate-100 mt-4">
+        <button
+          type="button"
+          onClick={onGenerate}
+          disabled={isGenerating}
+          className="w-full py-3 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-400 text-white rounded-xl text-sm font-bold shadow-sm transition-all flex items-center justify-center space-x-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+        >
+          {isGenerating ? (
+            <>
+              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              <span>Analyzing Pollution & Simulating Exposure...</span>
+            </>
+          ) : (
+            <>
+              <Sparkles className="w-4 h-4" />
+              <span>Audit Routine & Simulate 24-Hr Smog Shield</span>
+            </>
+          )}
+        </button>
+      </div>
     </section>
   );
 };

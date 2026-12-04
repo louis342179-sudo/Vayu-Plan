@@ -13,6 +13,7 @@ import {
   ChevronUp,
   AlertCircle,
   Sparkles,
+  CalendarPlus,
 } from 'lucide-react';
 
 interface ZoneActionPlanProps {
@@ -23,6 +24,7 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<string>('');
   const [copiedToast, setCopiedToast] = useState(false);
+  const [copyLang, setCopyLang] = useState<'en' | 'hi'>('hi');
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const hindiSummaryText = result.extracted.hindiActionSummary.join(' ');
@@ -65,7 +67,7 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
   };
 
   const handleCopyWhatsApp = async () => {
-    const text = formatWhatsAppCard(result);
+    const text = formatWhatsAppCard(result, copyLang);
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(text);
@@ -89,6 +91,39 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
         document.body.removeChild(textarea);
       }
     }
+  };
+
+  const handleDownloadIcs = () => {
+    const cityLabel = result.inputs.cityName.trim() || 'Home';
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const ymd = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+    const stamp = `${ymd}T${pad(now.getHours())}${pad(now.getMinutes())}00Z`;
+    const icsContent = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//VayuPlan//Air Action Reminder//EN',
+      'BEGIN:VEVENT',
+      `UID:vayuplan-airing-${ymd}@vayuplan.app`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;TZID=Asia/Kolkata:${ymd}T130000`,
+      `DTEND;TZID=Asia/Kolkata:${ymd}T170000`,
+      'RRULE:FREQ=DAILY',
+      `SUMMARY:VayuPlan Safe Airing Window (1-5 PM) — ${cityLabel}`,
+      'DESCRIPTION:Open windows briefly during solar mixing (1-5 PM) for air exchange, then lock before evening smog surge.',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'VayuPlan_1to5PM_Airing_Reminder.ics';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleDownloadTxt = () => {
@@ -118,27 +153,55 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
             <ShieldCheck className="w-5 h-5 text-teal-300 shrink-0" />
             <h3 className="font-bold text-sm sm:text-base text-white">1-Click Hindi Action Card (परिवार के लिए)</h3>
           </div>
-          <button
-            type="button"
-            onClick={handleSpeakHindi}
-            className={`no-print px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
-              isSpeaking
-                ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                : 'bg-teal-700 hover:bg-teal-600 text-white'
-            }`}
-          >
-            {isSpeaking ? (
-              <>
-                <VolumeX className="w-4 h-4" />
-                <span>Stop Voice</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-4 h-4" />
-                <span>सुनिए (Read Aloud)</span>
-              </>
-            )}
-          </button>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="WhatsApp copy language"
+              className="inline-flex items-center bg-teal-950/70 border border-teal-700 rounded-lg p-0.5 text-[11px] font-bold"
+            >
+              <button
+                type="button"
+                onClick={() => setCopyLang('en')}
+                aria-pressed={copyLang === 'en'}
+                className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                  copyLang === 'en' ? 'bg-teal-600 text-white' : 'text-teal-200 hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setCopyLang('hi')}
+                aria-pressed={copyLang === 'hi'}
+                className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                  copyLang === 'hi' ? 'bg-teal-600 text-white' : 'text-teal-200 hover:text-white'
+                }`}
+              >
+                हिंदी
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={handleSpeakHindi}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer ${
+                isSpeaking
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                  : 'bg-teal-700 hover:bg-teal-600 text-white'
+              }`}
+            >
+              {isSpeaking ? (
+                <>
+                  <VolumeX className="w-4 h-4" />
+                  <span>Stop Voice</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-4 h-4" />
+                  <span>सुनिए (Read Aloud)</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {voiceStatus && (
@@ -158,37 +221,46 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
           ))}
         </ul>
 
-        <div className="no-print pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="no-print pt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
             type="button"
             onClick={handleCopyWhatsApp}
-            className="py-2 px-3 bg-teal-800 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 shadow-xs cursor-pointer"
+            className="py-2 px-2.5 bg-teal-800 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 shadow-xs cursor-pointer"
           >
-            {copiedToast ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-            <span>{copiedToast ? 'Copied!' : 'Copy WhatsApp Card'}</span>
+            {copiedToast ? <Check className="w-4 h-4 text-emerald-400 shrink-0" /> : <Copy className="w-4 h-4 shrink-0" />}
+            <span>{copiedToast ? 'Copied!' : `Copy WhatsApp (${copyLang === 'hi' ? 'हिंदी' : 'EN'})`}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadIcs}
+            className="py-2 px-2.5 bg-teal-800/80 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+            title="Add daily 1-5 PM safe airing reminder to calendar"
+          >
+            <CalendarPlus className="w-4 h-4 shrink-0" />
+            <span>1–5 PM Reminder (.ics)</span>
           </button>
           <button
             type="button"
             onClick={handleDownloadTxt}
-            className="py-2 px-3 bg-teal-800/70 hover:bg-teal-800 text-white rounded-xl text-xs font-medium transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+            className="py-2 px-2.5 bg-teal-800/70 hover:bg-teal-800 text-white rounded-xl text-xs font-medium transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
             title="Download Report .txt"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-4 h-4 shrink-0" />
             <span>Download .txt</span>
           </button>
           <button
             type="button"
             onClick={handlePrint}
-            className="py-2 px-3 bg-teal-800/70 hover:bg-teal-800 text-white rounded-xl text-xs font-medium transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+            className="py-2 px-2.5 bg-teal-800/70 hover:bg-teal-800 text-white rounded-xl text-xs font-medium transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
             title="Print Report"
           >
-            <Printer className="w-4 h-4" />
+            <Printer className="w-4 h-4 shrink-0" />
             <span>Print Routine</span>
           </button>
         </div>
       </div>
 
-      {/* Deterministic Missing Safeguards Radar */}
+      {/* Hidden Pollution Traps in Your Routine */}
       <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center space-x-2">
@@ -196,12 +268,12 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
               3
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-sm">Deterministic Missing Safeguards Radar</h3>
-              <p className="text-xs text-slate-600">Sentence-proximity habit audit & myth corrections</p>
+              <h3 className="font-bold text-slate-900 text-sm">Hidden Pollution Traps in Your Routine</h3>
+              <p className="text-xs text-slate-600">Actionable fixes spotted from your daily routine</p>
             </div>
           </div>
           <span className="text-[10px] font-mono font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
-            0% AI · Local Rules
+            Verified CPCB Rules
           </span>
         </div>
 

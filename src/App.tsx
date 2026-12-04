@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { UserInput, WhatIfControls, ExtractedContext, TelemetryInfo } from './types/vayu';
-import { calculateAnalysis } from './logic/engine';
+import { UserInput, WhatIfControls, ExtractedContext, TelemetryInfo, SavedHouseholdProfile } from './types/vayu';
+import { calculateAnalysis, convertUsEpaAqiToPm25, convertPm25ToAqi } from './logic/engine';
 import { PRESETS } from './logic/presets';
 import { maskPii } from './logic/pii';
 import { Navbar } from './components/Navbar';
@@ -8,9 +8,10 @@ import { ZoneInput } from './components/ZoneInput';
 import { ZoneSimulator } from './components/ZoneSimulator';
 import { ZoneActionPlan } from './components/ZoneActionPlan';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AlertTriangle, Wind } from 'lucide-react';
+import { AlertTriangle, Wind, BookmarkPlus, Home, X, Check } from 'lucide-react';
 
 const STORAGE_KEY = 'vayuplan_saved_state_v1';
+const PROFILES_STORAGE_KEY = 'vayuplan_saved_profiles_v1';
 const SESSION_CACHE_PREFIX = 'vayuplan_ai_cache_v1_';
 
 async function computeSha256Hex(value: string): Promise<string> {
@@ -50,7 +51,12 @@ export default function App() {
   const [input, setInput] = useState<UserInput>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY + '_input');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        delete parsed.liveHourlyPm25;
+        delete parsed.liveSourceLabel;
+        return parsed;
+      }
     } catch {
       // ignore invalid storage
     }
@@ -66,18 +72,46 @@ export default function App() {
   const [fallbackMessage, setFallbackMessage] = useState<string>('');
   const [lastModelUsed, setLastModelUsed] = useState<string>('gemini-3.5-flash-lite');
 
+  const [savedProfiles, setSavedProfiles] = useState<SavedHouseholdProfile[]>(() => {
+    try {
+      const raw = localStorage.getItem(PROFILES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore invalid storage
+    }
+    return [];
+  });
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
+  const [isNamingProfile, setIsNamingProfile] = useState<boolean>(false);
+  const [newProfileName, setNewProfileName] = useState<string>('');
+
   const resultsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY + '_input', JSON.stringify(input));
+      const persistCopy = { ...input };
+      delete (persistCopy as any).liveHourlyPm25;
+      delete (persistCopy as any).liveSourceLabel;
+      localStorage.setItem(STORAGE_KEY + '_input', JSON.stringify(persistCopy));
     } catch {
       // ignore storage quota errors
     }
   }, [input]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(savedProfiles));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [savedProfiles]);
+
   const handleChangeInput = (nextInput: UserInput) => {
     setInput(nextInput);
+    setActiveProfileId(null);
     // Clear stale AI extracted state when input materially changes
     setAiExtracted(null);
     setAiTelemetry(undefined);
@@ -88,7 +122,6 @@ export default function App() {
   const isEmptyState =
     input.cityName.trim() === '' &&
     input.routineText.trim() === '' &&
-    !input.screenshotDataUrl &&
     input.aqiValue === 0;
 
   const analysisResult = useMemo(() => {
@@ -167,11 +200,21 @@ export default function App() {
         };
 
         // If user attached a screenshot and AI extracted an AQI value, sync it cleanly
-        if (input.screenshotDataUrl && extractedCtx.detectedAqiValue > 0 && extractedCtx.detectedAqiValue !== input.aqiValue) {
+        if (input.screenshotDataUrl && extractedCtx.detectedAqiValue > 0) {
+          let resolvedAqi = extractedCtx.detectedAqiValue;
+          let resolvedMode: 'aqi' | 'pm25' = input.inputMode;
+          if (extractedCtx.detectedScale === 'us_epa') {
+            const pm25Val = convertUsEpaAqiToPm25(extractedCtx.detectedAqiValue);
+            resolvedAqi = convertPm25ToAqi(pm25Val);
+            resolvedMode = 'aqi';
+          } else if (extractedCtx.detectedScale === 'pm25_ugm3') {
+            resolvedAqi = convertPm25ToAqi(extractedCtx.detectedAqiValue);
+            resolvedMode = 'pm25';
+          }
           setInput((prev) => ({
             ...prev,
-            aqiValue: extractedCtx.detectedAqiValue,
-            inputMode: extractedCtx.detectedScale === 'pm25_ugm3' ? 'pm25' : 'aqi',
+            aqiValue: resolvedAqi,
+            inputMode: resolvedMode,
           }));
         }
 
@@ -241,6 +284,32 @@ export default function App() {
     }
   };
 
+  const handleSaveCurrentProfile = () => {
+    const trimmedName = newProfileName.trim() || input.cityName.trim() || 'My Household';
+    const cleanInput: UserInput = {
+      ...input,
+      liveHourlyPm25: undefined,
+      liveSourceLabel: undefined,
+    };
+    const id = `prof_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setSavedProfiles((prev) => [...prev, { id, name: trimmedName, input: cleanInput }]);
+    setActiveProfileId(id);
+    setNewProfileName('');
+    setIsNamingProfile(false);
+  };
+
+  const handleLoadProfile = (profile: SavedHouseholdProfile) => {
+    handleChangeInput({ ...profile.input });
+    setActiveProfileId(profile.id);
+  };
+
+  const handleDeleteProfile = (id: string) => {
+    setSavedProfiles((prev) => prev.filter((p) => p.id !== id));
+    if (activeProfileId === id) {
+      setActiveProfileId(null);
+    }
+  };
+
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
@@ -255,7 +324,104 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-6">
+        <main className="flex-1 max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4">
+          {/* Saved Household Profiles Bar */}
+          <section
+            aria-label="Saved Household Profiles"
+            className="no-print bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center space-x-1.5 text-xs font-bold text-slate-800 shrink-0">
+                <Home className="w-3.5 h-3.5 text-teal-700" />
+                <span>Saved Household Profiles</span>
+              </span>
+
+              {savedProfiles.length === 0 && !isNamingProfile && (
+                <span className="text-[11px] text-slate-500">
+                  Save multiple homes (e.g. Dwarka Parents, Noida PG) for 1-click switching
+                </span>
+              )}
+
+              {savedProfiles.map((profile) => (
+                <div
+                  key={profile.id}
+                  className={`inline-flex items-center rounded-lg border text-xs transition-colors ${
+                    activeProfileId === profile.id
+                      ? 'border-teal-700 bg-teal-50 text-teal-900 font-semibold'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleLoadProfile(profile)}
+                    className="px-2.5 py-1 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-700"
+                  >
+                    {profile.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteProfile(profile.id)}
+                    aria-label={`Delete profile ${profile.name}`}
+                    className="pr-2 pl-1 py-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    title="Delete profile"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isNamingProfile ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSaveCurrentProfile();
+                  }}
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    aria-label="Household profile name"
+                    value={newProfileName}
+                    onChange={(e) => setNewProfileName(e.target.value)}
+                    placeholder="e.g. Dwarka Parents"
+                    className="px-2.5 py-1 text-xs rounded-lg border border-slate-300 bg-white w-36 focus:outline-hidden focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>Save</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNamingProfile(false);
+                      setNewProfileName('');
+                    }}
+                    className="px-2 py-1 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewProfileName(input.cityName.trim() ? `${input.cityName.split('(')[0].trim()} Home` : '');
+                    setIsNamingProfile(true);
+                  }}
+                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  <span>+ Save Current</span>
+                </button>
+              )}
+            </div>
+          </section>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Zone 1: Audit & Input Panel (4 cols) */}
             <div className="lg:col-span-4">
@@ -276,9 +442,13 @@ export default function App() {
                     <Wind className="w-6 h-6" />
                   </div>
                   <div className="space-y-1.5 max-w-md mx-auto">
-                    <h2 className="text-lg font-bold text-slate-900">Ready for Your 24-Hour Smog Shield</h2>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      {input.screenshotDataUrl ? 'Screenshot ready — click Audit Routine to extract AQI' : 'Ready for Your 24-Hour Smog Shield'}
+                    </h2>
                     <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      Pick one of the 3 instant scenario presets on the left, enter your city AQI or PM2.5 reading, or drop a weather app screenshot to begin.
+                      {input.screenshotDataUrl
+                        ? 'Your weather/AQI screenshot is loaded. Click the Audit button on the left to extract AQI via Gemini AI Vision and simulate your 24-hour smog shield.'
+                        : 'Pick one of the 3 instant scenario presets on the left, enter your city AQI or PM2.5 reading, or drop a weather app screenshot to begin.'}
                     </p>
                   </div>
                   <div className="flex flex-wrap justify-center gap-2 pt-2">

@@ -90,6 +90,12 @@ export interface TelemetryInfo {
   piiCounts: { phones: number; ids: number; emails: number; total: number };
 }
 
+export interface SavedHouseholdProfile {
+  id: string;
+  name: string;
+  input: UserInput;
+}
+
 export interface AnalysisResult {
   inputs: UserInput;
   effectiveAqi: number;
@@ -105,6 +111,7 @@ export interface AnalysisResult {
   baselineDailyDoseUg: number;
   optimizedDailyDoseUg: number;
   doseReductionPercent: number;
+  monthlyDoseAvoidedMg: number;
   monthlyCostInr: number;
   hourlyCurve: HourlyExposurePoint[];
   safeguards: SafeguardAlert[];

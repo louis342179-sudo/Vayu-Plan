@@ -8,16 +8,20 @@ import path from 'node:path';
 import {
   convertAqiToPm25,
   convertPm25ToAqi,
+  convertUsEpaAqiToPm25,
   getCpcbTier,
   getGrapInfo,
   runSentenceProximityAnalysis,
   calculateAnalysis,
   compute24HourSimulation,
+  generateRoutineSlots,
+  formatWhatsAppCard,
 } from '../logic/engine';
 import { maskPii } from '../logic/pii';
 import { PRESETS } from '../logic/presets';
 import { detectRegionGroupFromCoords, fetchLiveCitySearch, fetchLiveAirQuality } from '../logic/liveAqi';
 import { Navbar } from '../components/Navbar';
+import { ZoneSimulator } from '../components/ZoneSimulator';
 import App from '../App';
 import analyzeHandler from '../../api/analyze';
 
@@ -32,6 +36,12 @@ describe('VayuPlan Deterministic, Security, API & UI Tests', () => {
     // Fractional edge case should interpolate smoothly instead of falling through
     expect(convertAqiToPm25(50.5)).toBe(30);
     expect(convertPm25ToAqi(30.5)).toBe(52);
+  });
+
+  it('converts US EPA AQI to PM2.5 accurately using official May 2024 breakpoints', () => {
+    const pm = convertUsEpaAqiToPm25(150);
+    expect(pm).toBeGreaterThan(35);
+    expect(pm).toBeLessThan(56);
   });
 
   it('classifies PM2.5 input mode using effective CPCB AQI for tiers & GRAP rules', () => {
@@ -280,5 +290,129 @@ describe('VayuPlan Deterministic, Security, API & UI Tests', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('throws error when fetchLiveAirQuality receives null pm2_5', async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        json: async () => ({
+          current: { pm2_5: null, us_aqi: 200 },
+          hourly: { pm2_5: [] },
+        }),
+      } as Response)) as typeof fetch;
+
+    try {
+      await expect(fetchLiveAirQuality(28.46, 77.03)).rejects.toThrow('Live station PM2.5 unavailable');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('converts US EPA AQI 153 accurately using US EPA breakpoints', () => {
+    const pm = convertUsEpaAqiToPm25(153);
+    expect(pm).toBeGreaterThan(55);
+    expect(pm).toBeLessThan(126);
+  });
+
+  it('enforces per-IP rate limiting (429 + Retry-After: 60) after 25 requests from a dedicated IP', async () => {
+    const origKeys = process.env.GEMINI_API_KEYS;
+    const origKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEYS = '';
+    process.env.GEMINI_API_KEY = 'MY_GEMINI_API_KEY';
+
+    const createMockRes = () => {
+      const headers: Record<string, string> = {};
+      let statusCode = 200;
+      let body: unknown = null;
+      return {
+        setHeader: (k: string, v: string) => {
+          headers[k] = v;
+        },
+        status: (code: number) => {
+          statusCode = code;
+          return {
+            json: (payload: unknown) => {
+              body = payload;
+            },
+          };
+        },
+        json: (payload: unknown) => {
+          body = payload;
+        },
+        getResult: () => ({ statusCode, headers, body }),
+      };
+    };
+
+    const validBody = {
+      cityName: 'Delhi',
+      regionGroup: 'delhi_ncr',
+      vulnerability: 'healthy_adult',
+      aqiValue: 350,
+      inputMode: 'aqi',
+      monthlyBudgetInr: 500,
+      routineText: 'Commute at 9am',
+    };
+
+    try {
+      for (let i = 0; i < 25; i++) {
+        const res = createMockRes();
+        await analyzeHandler(
+          { method: 'POST', headers: { 'x-forwarded-for': '198.51.100.42' }, body: validBody } as any,
+          res as any
+        );
+        expect(res.getResult().statusCode).toBe(200);
+      }
+
+      const blockedRes = createMockRes();
+      await analyzeHandler(
+        { method: 'POST', headers: { 'x-forwarded-for': '198.51.100.42' }, body: validBody } as any,
+        blockedRes as any
+      );
+      const out = blockedRes.getResult();
+      expect(out.statusCode).toBe(429);
+      expect(out.headers['Retry-After']).toBe('60');
+    } finally {
+      process.env.GEMINI_API_KEYS = origKeys;
+      process.env.GEMINI_API_KEY = origKey;
+    }
+  });
+
+  it('tailors routine slots by vulnerability (outdoor_worker vs elderly_asthmatic)', () => {
+    const workerSlots = generateRoutineSlots(380, 'outdoor_worker');
+    const elderlySlots = generateRoutineSlots(380, 'elderly_asthmatic');
+
+    expect(workerSlots[0].safeAction.toLowerCase()).toContain('helmet visor');
+    expect(workerSlots[2].safeAction.toLowerCase()).toContain('9 pm');
+    expect(elderlySlots[0].safeAction.toLowerCase()).toContain('inhaler');
+    expect(elderlySlots[0].safeAction.toLowerCase()).toContain('wet cloth');
+  });
+
+  it('formats Hindi Devanagari WhatsApp card when lang="hi"', () => {
+    const res = calculateAnalysis(PRESETS[0].input, {
+      shiftAiringWindow: true,
+      maskGrade: 'certified_n95',
+      indoorControl: 'wet_mop_sealed',
+      removeSmokeAndSweep: true,
+    });
+    const hindiCard = formatWhatsAppCard(res, 'hi');
+    expect(hindiCard).toContain('वायुप्लान');
+    expect(hindiCard).toContain('आज के मुख्य निर्देश');
+  });
+
+  it('displays over-budget warning in ZoneSimulator when monthlyCostInr exceeds monthlyBudgetInr', () => {
+    const res = calculateAnalysis(
+      { ...PRESETS[0].input, monthlyBudgetInr: 400 },
+      {
+        shiftAiringWindow: true,
+        maskGrade: 'certified_n95',
+        indoorControl: 'diy_box_hepa',
+        removeSmokeAndSweep: true,
+      }
+    );
+    expect(res.monthlyCostInr).toBe(550);
+    render(<ZoneSimulator result={res} onChangeWhatIf={() => {}} />);
+    expect(screen.getByText(/150 over budget/i)).toBeInTheDocument();
   });
 });
