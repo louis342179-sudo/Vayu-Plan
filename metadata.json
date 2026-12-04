@@ -1,0 +1,6 @@
+{
+  "name": "VayuPlan",
+  "description": "24-Hour Urban Air-Pollution Action Planner and Exposure Simulator",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
