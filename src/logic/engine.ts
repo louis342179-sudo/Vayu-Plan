@@ -687,3 +687,15 @@ ${bullets}
 
 _VayuPlan AI & Deterministic Engine द्वारा सुरक्षित रूप से जनरेट किया गया।_`;
 }
+
+export function formatSpokenSummary(result: AnalysisResult, hasHindiVoice: boolean): string {
+  if (hasHindiVoice) {
+    return result.extracted.hindiActionSummary.join('. ');
+  }
+  const city = result.inputs.cityName.trim() || 'your area';
+  if (result.effectiveAqi <= 100) {
+    return `VayuPlan Update for ${city}. CPCB AQI is ${result.effectiveAqi}, which is in a safe range. Keep windows open for natural cross-ventilation and enjoy normal outdoor walks today.`;
+  }
+  return `VayuPlan Alert for ${city}. CPCB AQI is ${result.effectiveAqi}. Keep windows closed between 6 AM and 9 AM. Use wet mopping instead of dry sweeping. Wear a certified N95 mask outdoors.`;
+}
+

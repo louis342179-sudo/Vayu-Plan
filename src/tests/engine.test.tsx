@@ -16,6 +16,7 @@ import {
   compute24HourSimulation,
   generateRoutineSlots,
   formatWhatsAppCard,
+  formatSpokenSummary,
 } from '../logic/engine';
 import { maskPii } from '../logic/pii';
 import { PRESETS } from '../logic/presets';
@@ -414,5 +415,35 @@ describe('VayuPlan Deterministic, Security, API & UI Tests', () => {
     expect(res.monthlyCostInr).toBe(550);
     render(<ZoneSimulator result={res} onChangeWhatIf={() => {}} />);
     expect(screen.getByText(/150 over budget/i)).toBeInTheDocument();
+  });
+
+  it('formatSpokenSummary returns Devanagari when Hindi voice exists and ASCII English/Hinglish otherwise', () => {
+    const pollutedRes = calculateAnalysis(PRESETS[0].input, {
+      shiftAiringWindow: true,
+      maskGrade: 'certified_n95',
+      indoorControl: 'wet_mop_sealed',
+      removeSmokeAndSweep: true,
+    });
+    const hindiText = formatSpokenSummary(pollutedRes, true);
+    expect(hindiText).toMatch(/[\u0900-\u097F]/);
+
+    const englishFallback = formatSpokenSummary(pollutedRes, false);
+    expect(englishFallback).toMatch(/^[\x00-\x7F]+$/);
+    expect(englishFallback).not.toMatch(/[\u0900-\u097F]/);
+    expect(englishFallback).toContain('N95');
+
+    const safeRes = calculateAnalysis(
+      { ...PRESETS[0].input, aqiValue: 65, cityName: 'Mysuru' },
+      {
+        shiftAiringWindow: true,
+        maskGrade: 'none',
+        indoorControl: 'wet_mop_sealed',
+        removeSmokeAndSweep: true,
+      }
+    );
+    const safeFallback = formatSpokenSummary(safeRes, false);
+    expect(safeFallback).toMatch(/^[\x00-\x7F]+$/);
+    expect(safeFallback).toContain('Mysuru');
+    expect(safeFallback.toLowerCase()).toContain('safe');
   });
 });

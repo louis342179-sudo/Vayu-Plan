@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AnalysisResult } from '../types/vayu';
-import { formatWhatsAppCard, formatTextExport } from '../logic/engine';
+import { formatWhatsAppCard, formatTextExport, formatSpokenSummary } from '../logic/engine';
 import {
   ShieldCheck,
   Volume2,
@@ -26,8 +26,58 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
   const [copiedToast, setCopiedToast] = useState(false);
   const [copyLang, setCopyLang] = useState<'en' | 'hi'>('hi');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
-  const hindiSummaryText = result.extracted.hindiActionSummary.join(' ');
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const speakTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startGuardRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSpeechTimers = () => {
+    if (speakTimerRef.current) {
+      clearTimeout(speakTimerRef.current);
+      speakTimerRef.current = null;
+    }
+    if (startGuardRef.current) {
+      clearTimeout(startGuardRef.current);
+      startGuardRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    const syncVoices = () => {
+      try {
+        setVoices(synth.getVoices());
+      } catch {
+        // ignore environments without getVoices
+      }
+    };
+    syncVoices();
+
+    if (typeof synth.addEventListener === 'function') {
+      synth.addEventListener('voiceschanged', syncVoices);
+    } else {
+      synth.onvoiceschanged = syncVoices;
+    }
+
+    return () => {
+      clearSpeechTimers();
+      utteranceRef.current = null;
+      if (typeof synth.removeEventListener === 'function') {
+        synth.removeEventListener('voiceschanged', syncVoices);
+      } else if (synth.onvoiceschanged === syncVoices) {
+        synth.onvoiceschanged = null;
+      }
+      try {
+        if (synth.speaking || synth.pending) {
+          synth.cancel();
+        }
+      } catch {
+        // ignore cleanup cancel errors
+      }
+    };
+  }, []);
 
   const handleSpeakHindi = () => {
     setVoiceStatus('');
@@ -36,31 +86,93 @@ export const ZoneActionPlan: React.FC<ZoneActionPlanProps> = ({ result }) => {
       return;
     }
 
+    const synth = window.speechSynthesis;
+
     if (isSpeaking) {
-      window.speechSynthesis.cancel();
+      clearSpeechTimers();
+      utteranceRef.current = null;
+      synth.cancel();
       setIsSpeaking(false);
       return;
     }
 
     try {
-      const voices = window.speechSynthesis.getVoices();
-      const hindiVoice = voices.find((v) => v.lang.toLowerCase().startsWith('hi'));
-      const indianEnglishVoice = voices.find((v) => v.lang.toLowerCase() === 'en-in');
+      clearSpeechTimers();
+      const liveVoices = voices.length > 0 ? voices : synth.getVoices();
+      const hindiVoice = liveVoices.find((v) => v.lang.toLowerCase().startsWith('hi'));
+      const indianEnglishVoice = liveVoices.find((v) => v.lang.toLowerCase() === 'en-in');
+      const englishVoice = liveVoices.find((v) => v.lang.toLowerCase().startsWith('en'));
 
-      const utterance = new SpeechSynthesisUtterance(hindiSummaryText);
-      utterance.lang = hindiVoice ? hindiVoice.lang : indianEnglishVoice ? 'en-IN' : 'hi-IN';
-      if (hindiVoice) utterance.voice = hindiVoice;
+      const hasHindiVoice = Boolean(hindiVoice);
+      const spokenText = formatSpokenSummary(result, hasHindiVoice);
+
+      if (!hasHindiVoice) {
+        setVoiceStatus('Hindi system voice unavailable in this browser — playing English/Hinglish audio guide.');
+      }
+
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      if (hindiVoice) {
+        utterance.voice = hindiVoice;
+        utterance.lang = hindiVoice.lang;
+      } else if (indianEnglishVoice) {
+        utterance.voice = indianEnglishVoice;
+        utterance.lang = indianEnglishVoice.lang;
+      } else if (englishVoice) {
+        utterance.voice = englishVoice;
+        utterance.lang = englishVoice.lang;
+      } else {
+        utterance.lang = 'en-IN';
+      }
       utterance.rate = 0.95;
-      utterance.onend = () => setIsSpeaking(false);
+
+      let didStart = false;
+      utterance.onstart = () => {
+        didStart = true;
+        if (startGuardRef.current) {
+          clearTimeout(startGuardRef.current);
+          startGuardRef.current = null;
+        }
+      };
+      utterance.onend = () => {
+        didStart = true;
+        clearSpeechTimers();
+        utteranceRef.current = null;
+        setIsSpeaking(false);
+      };
       utterance.onerror = () => {
+        didStart = true;
+        clearSpeechTimers();
+        utteranceRef.current = null;
         setIsSpeaking(false);
         setVoiceStatus('Audio device unavailable in headless/muted browser.');
       };
 
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
+      utteranceRef.current = utterance;
       setIsSpeaking(true);
+
+      const startSpeak = () => {
+        synth.speak(utterance);
+        if (synth.paused) {
+          synth.resume();
+        }
+        startGuardRef.current = setTimeout(() => {
+          if (!didStart && !synth.speaking) {
+            utteranceRef.current = null;
+            setIsSpeaking(false);
+            setVoiceStatus('Audio playback could not start (browser muted or no active speech engine).');
+          }
+        }, 1500);
+      };
+
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+        speakTimerRef.current = setTimeout(startSpeak, 80);
+      } else {
+        startSpeak();
+      }
     } catch {
+      clearSpeechTimers();
+      utteranceRef.current = null;
       setIsSpeaking(false);
       setVoiceStatus('Could not start voice playback.');
     }

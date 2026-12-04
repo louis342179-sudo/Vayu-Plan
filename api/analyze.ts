@@ -317,7 +317,7 @@ ${body.routineText || '(none)'}
 
         const apiPromise = ai.models.generateContent({
           model: modelName,
-          contents: { parts },
+          contents: [{ role: 'user', parts }],
           config,
         });
 

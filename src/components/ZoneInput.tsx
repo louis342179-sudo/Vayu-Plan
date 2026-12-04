@@ -187,9 +187,9 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
   return (
     <section
       aria-label="Audit and Environment Setup"
-      className="no-print bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
+      className="no-print bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)]"
     >
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+      <div className="shrink-0 flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
         <div className="flex items-center space-x-2">
           <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center font-bold text-xs">
             1
@@ -209,6 +209,7 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
         </button>
       </div>
 
+      <div className="flex-1 overflow-y-auto space-y-4 pr-1 pb-2">
       {/* Preset Buttons — 1 column in left rail so zero titles truncate */}
       <div>
         <span className="block text-xs font-semibold text-slate-700 mb-2">Instant Scenario Presets:</span>
@@ -548,8 +549,10 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
         />
       </div>
 
+      </div>
+
       {/* Generate Action Button */}
-      <div className="sticky bottom-0 bg-white/95 backdrop-blur-xs pt-3 pb-1 border-t border-slate-100 mt-4">
+      <div className="shrink-0 pt-3 border-t border-slate-100 bg-white">
         <button
           type="button"
           onClick={onGenerate}

@@ -233,11 +233,16 @@ export default function App() {
           // ignore session storage limits
         }
       } else {
+        const safeErr =
+          typeof data?.errorDetails === 'string' && data.errorDetails.trim()
+            ? data.errorDetails.trim().slice(0, 120)
+            : '';
+        const baseMsg = data?.message || 'API Key Missing or Busy — Demo Fallback Active';
         setAiExtracted(null);
         setApiStatus('fallback');
-        setFallbackMessage(data?.message || 'API Key Missing or Busy — Demo Fallback Active');
+        setFallbackMessage(safeErr ? `${baseMsg} (${safeErr})` : baseMsg);
         setAiTelemetry({
-          modelUsed: 'Local Deterministic Fallback',
+          modelUsed: safeErr ? `Local Deterministic Fallback (${safeErr})` : 'Local Deterministic Fallback',
           latencyMs: latency,
           cacheStatus: 'FALLBACK',
         });
