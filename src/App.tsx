@@ -39,6 +39,13 @@ const EMPTY_INPUT: UserInput = {
   screenshotDataUrl: '',
 };
 
+const DEFAULT_WHAT_IF: WhatIfControls = {
+  shiftAiringWindow: true,
+  maskGrade: 'certified_n95',
+  indoorControl: 'wet_mop_sealed',
+  removeSmokeAndSweep: true,
+};
+
 export default function App() {
   const [input, setInput] = useState<UserInput>(() => {
     try {
@@ -50,12 +57,7 @@ export default function App() {
     return PRESETS[0].input;
   });
 
-  const [whatIf, setWhatIf] = useState<WhatIfControls>({
-    shiftAiringWindow: true,
-    maskGrade: 'certified_n95',
-    indoorControl: 'wet_mop_sealed',
-    removeSmokeAndSweep: true,
-  });
+  const [whatIf, setWhatIf] = useState<WhatIfControls>(DEFAULT_WHAT_IF);
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [aiExtracted, setAiExtracted] = useState<ExtractedContext | null>(null);
@@ -100,9 +102,15 @@ export default function App() {
 
     // Scrub PII BEFORE sending anything over the network
     const scrubbed = maskPii(input.routineText);
-    const sanitizedPayload: UserInput = {
-      ...input,
+    const sanitizedPayload = {
+      cityName: input.cityName,
+      regionGroup: input.regionGroup,
+      vulnerability: input.vulnerability,
+      aqiValue: input.aqiValue,
+      inputMode: input.inputMode,
+      monthlyBudgetInr: input.monthlyBudgetInr,
       routineText: scrubbed.maskedText,
+      ...(input.screenshotDataUrl ? { screenshotDataUrl: input.screenshotDataUrl } : {}),
     };
 
     const controller = new AbortController();
@@ -210,8 +218,18 @@ export default function App() {
     }
   };
 
+  const handleResetDemo = () => {
+    setInput(PRESETS[0].input);
+    setWhatIf(DEFAULT_WHAT_IF);
+    setAiExtracted(null);
+    setAiTelemetry(undefined);
+    setApiStatus('local');
+    setFallbackMessage('');
+  };
+
   const handleClearEmpty = () => {
     setInput(EMPTY_INPUT);
+    setWhatIf(DEFAULT_WHAT_IF);
     setAiExtracted(null);
     setAiTelemetry(undefined);
     setApiStatus('local');
@@ -226,7 +244,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
-        <Navbar onReset={handleClearEmpty} lastModelUsed={lastModelUsed} apiStatus={apiStatus} />
+        <Navbar onReset={handleResetDemo} lastModelUsed={lastModelUsed} apiStatus={apiStatus} />
 
         {apiStatus === 'fallback' && fallbackMessage && (
           <div role="status" className="no-print bg-amber-50 border-b border-amber-200 px-4 py-2.5">

@@ -16,6 +16,7 @@ import {
 } from '../logic/engine';
 import { maskPii } from '../logic/pii';
 import { PRESETS } from '../logic/presets';
+import { detectRegionGroupFromCoords, fetchLiveCitySearch, fetchLiveAirQuality } from '../logic/liveAqi';
 import { Navbar } from '../components/Navbar';
 import App from '../App';
 import analyzeHandler from '../../api/analyze';
@@ -219,5 +220,65 @@ describe('VayuPlan Deterministic, Security, API & UI Tests', () => {
     const diyButton = screen.getByRole('button', { name: 'DIY HEPA' });
     fireEvent.click(diyButton);
     expect(screen.getByText('₹550')).toBeInTheDocument();
+  });
+
+  it('auto-detects Delhi-NCR geo-fence and parses Open-Meteo live city + 24h PM2.5 feed', async () => {
+    expect(detectRegionGroupFromCoords(28.6139, 77.209)).toBe('delhi_ncr');
+    expect(detectRegionGroupFromCoords(26.8467, 80.9462)).toBe('other_north_india');
+    expect(detectRegionGroupFromCoords(12.9716, 77.5946)).toBe('rest_of_india');
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      if (url.includes('geocoding-api.open-meteo.com')) {
+        return {
+          ok: true,
+          json: async () => ({
+            results: [{ id: 1, name: 'Gurugram', admin1: 'Haryana', country: 'India', latitude: 28.46, longitude: 77.03 }],
+          }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          current: { pm2_5: 150, us_aqi: 200 },
+          hourly: { pm2_5: Array.from({ length: 24 }, (_, h) => 100 + h * 5) },
+        }),
+      } as Response;
+    }) as typeof fetch;
+
+    try {
+      const cities = await fetchLiveCitySearch('Gurugram');
+      expect(cities).toHaveLength(1);
+      expect(cities[0].name).toBe('Gurugram');
+
+      const live = await fetchLiveAirQuality(28.46, 77.03);
+      expect(live.regionGroup).toBe('delhi_ncr');
+      expect(live.cpcbAqi).toBe(324);
+      expect(live.hourlyPm25).toHaveLength(24);
+
+      const sim = compute24HourSimulation(
+        live.pm25,
+        {
+          shiftAiringWindow: true,
+          maskGrade: 'certified_n95',
+          indoorControl: 'wet_mop_sealed',
+          removeSmokeAndSweep: true,
+        },
+        {
+          earlyMorningVentilation: false,
+          plantMythReliance: false,
+          clothOrNoMask: false,
+          drySweeping: false,
+          indoorSmokeSource: false,
+          boardExamStudent: false,
+        },
+        'healthy_adult',
+        live.hourlyPm25
+      );
+      expect(sim.hourlyCurve[0].outdoorPm25).toBe(100);
+      expect(sim.hourlyCurve[23].outdoorPm25).toBe(215);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

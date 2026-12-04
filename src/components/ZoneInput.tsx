@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { UserInput } from '../types/vayu';
 import { PRESETS } from '../logic/presets';
 import { maskPii } from '../logic/pii';
-import { Sparkles, Upload, ShieldCheck, MapPin, Activity, DollarSign, FileText, X } from 'lucide-react';
+import { convertAqiToPm25, convertPm25ToAqi } from '../logic/engine';
+import { Sparkles, Upload, ShieldCheck, MapPin, Activity, DollarSign, FileText, X, LocateFixed, Search, Radio } from 'lucide-react';
+import { fetchLiveCitySearch, fetchLiveAirQuality, LiveCityResult } from '../logic/liveAqi';
 
 interface ZoneInputProps {
   input: UserInput;
@@ -56,6 +58,10 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
 }) => {
   const [activePreset, setActivePreset] = useState<string>(input.presetId || '');
   const [uploadError, setUploadError] = useState<string>('');
+  const [cityQuery, setCityQuery] = useState<string>('');
+  const [cityResults, setCityResults] = useState<LiveCityResult[]>([]);
+  const [isFetchingLive, setIsFetchingLive] = useState<boolean>(false);
+  const [liveError, setLiveError] = useState<string>('');
 
   useEffect(() => {
     setActivePreset(input.presetId || '');
@@ -68,7 +74,74 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
     if (found) {
       setActivePreset(presetId);
       setUploadError('');
-      onChangeInput({ ...found.input });
+      setLiveError('');
+      setCityResults([]);
+      onChangeInput({ ...found.input, liveHourlyPm25: undefined, liveSourceLabel: undefined });
+    }
+  };
+
+  const applyLiveLocationData = async (lat: number, lon: number, label: string) => {
+    setIsFetchingLive(true);
+    setLiveError('');
+    try {
+      const live = await fetchLiveAirQuality(lat, lon);
+      setActivePreset('');
+      setCityResults([]);
+      onChangeInput({
+        ...input,
+        presetId: undefined,
+        cityName: label,
+        regionGroup: live.regionGroup,
+        aqiValue: live.cpcbAqi,
+        inputMode: 'aqi',
+        liveHourlyPm25: live.hourlyPm25,
+        liveSourceLabel: 'Live Open-Meteo Feed',
+      });
+    } catch {
+      setLiveError('Could not fetch live air quality right now. Presets & local simulation still work.');
+    } finally {
+      setIsFetchingLive(false);
+    }
+  };
+
+  const handleUseLiveGps = () => {
+    setLiveError('');
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLiveError('GPS unavailable in this browser — search a city or pick a preset.');
+      return;
+    }
+    setIsFetchingLive(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        const label = `Live GPS (${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°)`;
+        void applyLiveLocationData(latitude, longitude, label);
+      },
+      () => {
+        setIsFetchingLive(false);
+        setLiveError('Location permission blocked or unavailable — search a city or pick a preset.');
+      },
+      { timeout: 6000, maximumAge: 300_000 }
+    );
+  };
+
+  const handleSearchCity = async () => {
+    setLiveError('');
+    if (cityQuery.trim().length < 2) {
+      setLiveError('Type at least 2 characters to search a city.');
+      return;
+    }
+    setIsFetchingLive(true);
+    try {
+      const results = await fetchLiveCitySearch(cityQuery);
+      setCityResults(results);
+      if (results.length === 0) {
+        setLiveError('No matching cities found. Try another city name.');
+      }
+    } catch {
+      setLiveError('City lookup unavailable offline — presets still work.');
+    } finally {
+      setIsFetchingLive(false);
     }
   };
 
@@ -162,6 +235,85 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Live GPS & Live City Air Quality Lookup */}
+      <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="text-xs font-semibold text-slate-800 flex items-center space-x-1">
+            <Radio className="w-3.5 h-3.5 text-teal-700" />
+            <span>Live AQI Lookup (No Key Needed)</span>
+          </span>
+          {input.liveSourceLabel && (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+              {input.liveSourceLabel}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleUseLiveGps}
+            disabled={isFetchingLive}
+            className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-teal-50 border border-slate-300 text-xs font-semibold text-slate-800 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <LocateFixed className="w-3.5 h-3.5 text-teal-700" />
+            <span>Use Live GPS</span>
+          </button>
+
+          <div className="flex-1 flex space-x-1.5 min-w-[160px]">
+            <input
+              type="text"
+              aria-label="Search City (Live AQI)"
+              value={cityQuery}
+              onChange={(e) => setCityQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSearchCity();
+                }
+              }}
+              placeholder="Search City (Live AQI)"
+              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            />
+            <button
+              type="button"
+              onClick={() => void handleSearchCity()}
+              disabled={isFetchingLive}
+              aria-label="Search live city AQI"
+              className="px-2.5 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center space-x-1 cursor-pointer disabled:bg-slate-400 shrink-0"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Go</span>
+            </button>
+          </div>
+        </div>
+
+        {cityResults.length > 0 && (
+          <ul aria-label="Matching live cities" className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white overflow-hidden">
+            {cityResults.map((city) => {
+              const display = [city.name, city.admin1, city.country].filter(Boolean).join(', ');
+              return (
+                <li key={city.id}>
+                  <button
+                    type="button"
+                    onClick={() => void applyLiveLocationData(city.latitude, city.longitude, display)}
+                    className="w-full text-left px-3 py-2 text-xs hover:bg-teal-50 text-slate-800 transition-colors cursor-pointer"
+                  >
+                    {display}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {liveError && (
+          <p role="status" className="text-[11px] text-amber-800 font-medium">
+            {liveError}
+          </p>
+        )}
       </div>
 
       {/* City & Region Group — 1 column in left rail so selects never truncate */}
@@ -258,7 +410,13 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
                 setActivePreset('');
                 const parsed = Number(e.target.value);
                 const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(1000, parsed)) : 0;
-                onChangeInput({ ...input, presetId: undefined, aqiValue: clamped });
+                onChangeInput({
+                  ...input,
+                  presetId: undefined,
+                  aqiValue: clamped,
+                  liveHourlyPm25: undefined,
+                  liveSourceLabel: undefined,
+                });
               }}
               className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
@@ -266,10 +424,15 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
               type="button"
               onClick={() => {
                 setActivePreset('');
+                const nextMode = input.inputMode === 'aqi' ? 'pm25' : 'aqi';
+                const converted = nextMode === 'pm25' ? convertAqiToPm25(input.aqiValue) : convertPm25ToAqi(input.aqiValue);
                 onChangeInput({
                   ...input,
                   presetId: undefined,
-                  inputMode: input.inputMode === 'aqi' ? 'pm25' : 'aqi',
+                  inputMode: nextMode,
+                  aqiValue: converted,
+                  liveHourlyPm25: undefined,
+                  liveSourceLabel: undefined,
                 });
               }}
               className="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg border border-slate-300 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-teal-700"
@@ -374,7 +537,7 @@ export const ZoneInput: React.FC<ZoneInputProps> = ({
         </div>
         <textarea
           id="vayu-routine"
-          rows={3}
+          rows={2}
           value={input.routineText}
           onChange={(e) => {
             setActivePreset('');

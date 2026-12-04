@@ -108,7 +108,7 @@ export const ZoneSimulator: React.FC<ZoneSimulatorProps> = ({ result, onChangeWh
               {optimizedDailyDoseUg.toLocaleString()} µg
             </div>
             <div className="text-[10px] font-medium text-slate-600 mt-0.5">
-              ~{whoLimitRatioOptimized}× WHO 24h limit
+              ~{whoLimitRatioOptimized}× WHO 24h safe limit
               {whoLimitRatioBaseline > whoLimitRatioOptimized ? ` (was ~${whoLimitRatioBaseline}×)` : ''}
             </div>
           </div>
@@ -155,7 +155,7 @@ export const ZoneSimulator: React.FC<ZoneSimulatorProps> = ({ result, onChangeWh
             className="inline-flex items-center justify-center space-x-1.5 px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-lg transition-colors shrink-0 cursor-pointer"
           >
             <Zap className="w-3.5 h-3.5" />
-            <span>Apply Recommended Fix (₹250/mo)</span>
+            <span>Apply ≤ ₹500 Fix (₹250/mo)</span>
           </button>
         </div>
       )}
@@ -181,8 +181,19 @@ export const ZoneSimulator: React.FC<ZoneSimulatorProps> = ({ result, onChangeWh
               2
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-sm">24-Hour Diurnal Smog & Inhalation Curve</h3>
-              <p className="text-xs text-slate-600">Comparing baseline indoor PM2.5 vs optimized shield (µg/m³)</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-bold text-slate-900 text-sm">24-Hour Diurnal Smog & Inhalation Curve</h3>
+                {result.inputs.liveHourlyPm25?.length === 24 && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    Live Open-Meteo Feed
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600">
+                {result.inputs.liveHourlyPm25?.length === 24
+                  ? "Today's live 24-hour Open-Meteo PM2.5 curve vs optimized shield (µg/m³)"
+                  : 'Comparing baseline indoor PM2.5 vs optimized shield (µg/m³)'}
+              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-700">

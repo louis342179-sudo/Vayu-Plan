@@ -191,12 +191,13 @@ export function analyzeLocally(input: UserInput, effectiveAqi?: number): Extract
   };
 }
 
-// 24-hour diurnal curve calculation
+// 24-hour diurnal curve calculation (supports live Open-Meteo hourly array or deterministic winter curve)
 export function compute24HourSimulation(
   basePm25: number,
   whatIf: WhatIfControls,
   hazards: DetectedHazards,
-  vulnerability: string
+  vulnerability: string,
+  liveHourlyPm25?: number[]
 ): {
   hourlyCurve: HourlyExposurePoint[];
   baselineDailyDoseUg: number;
@@ -211,6 +212,7 @@ export function compute24HourSimulation(
 
   // CPCB Satisfactory upper limit is 60 µg/m³ (AQI 100)
   const isSafeDay = basePm25 <= 60;
+  const hasLiveHourly = Array.isArray(liveHourlyPm25) && liveHourlyPm25.length === 24;
 
   const hourlyCurve: HourlyExposurePoint[] = [];
   let totalBaselineDose = 0;
@@ -221,7 +223,9 @@ export function compute24HourSimulation(
 
   for (let h = 0; h < 24; h++) {
     const mult = isSafeDay ? 1.0 + Math.sin(h / 3) * 0.08 : inversionMultipliers[h];
-    const outdoor = Math.round(basePm25 * mult);
+    const outdoor = hasLiveHourly
+      ? Math.max(0, Math.round(liveHourlyPm25[h]))
+      : Math.round(basePm25 * mult);
     const isAiringHour = h >= 13 && h <= 17;
 
     let baselineInfilt = 0.62;
@@ -374,6 +378,18 @@ export function generateSafeguards(
     });
   }
 
+  if (hazards.boardExamStudent && effectiveAqi > 400) {
+    alerts.push({
+      id: 'board_exam_travel',
+      title: 'Class 10/12 Offline Exam Travel Under CAQM Stage IV',
+      description: 'Physical schools are suspended under CAQM Stage IV, but board examinees may need travel. Severe smog poses acute transit risks.',
+      severity: 'high',
+      category: 'masking',
+      correctedAction: 'Wear a tight-fitting N95 respirator during exam travel and avoid waiting outside unmasked.',
+      costInr: 250,
+    });
+  }
+
   if (alerts.length === 0) {
     alerts.push({
       id: 'general_alert',
@@ -499,7 +515,13 @@ export function calculateAnalysis(
   const cpcb = getCpcbTier(effectiveAqi);
   const grap = getGrapInfo(effectiveAqi, input.regionGroup);
 
-  const sim = compute24HourSimulation(basePm25, whatIf, mergedHazards, input.vulnerability);
+  const sim = compute24HourSimulation(
+    basePm25,
+    whatIf,
+    mergedHazards,
+    input.vulnerability,
+    input.liveHourlyPm25
+  );
   const safeguards = generateSafeguards(mergedHazards, whatIf, effectiveAqi);
   const routineSlots = generateRoutineSlots(effectiveAqi);
 

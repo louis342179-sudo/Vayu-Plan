@@ -18,6 +18,8 @@ export interface UserInput {
   monthlyBudgetInr: number;
   routineText: string;
   screenshotDataUrl?: string;
+  liveHourlyPm25?: number[];
+  liveSourceLabel?: string;
 }
 
 export interface DetectedHazards {

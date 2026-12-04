@@ -58,13 +58,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onReset, lastModelUsed, apiStatu
           <button
             type="button"
             onClick={onReset}
-            aria-label="Clear all inputs and reset workspace"
+            aria-label="Reset demo preset"
             className="inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-teal-700"
-            title="Clear all inputs and reset to empty state"
+            title="Reset to demo preset 1"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Clear / Reset</span>
-            <span className="sm:hidden">Clear</span>
+            <span className="hidden sm:inline">Reset Demo</span>
+            <span className="sm:hidden">Reset</span>
           </button>
         </div>
       </div>

@@ -17,7 +17,7 @@ North Indian winter smog (Delhi-NCR) creates extreme decision fatigue around ven
 - **Hybrid AI Split:** Gemini extracts unstructured Hinglish routine notes and cropped screenshots into strict JSON; 100% of CPCB math, CAQM GRAP rules, sentence-proximity hazard detection, and 24-hour lung-dose curve math run deterministically in TypeScript (`src/logic/engine.ts`).
 
 ## 3. Architecture & Code Quality
-Modular 14-file structure separating logic, API handlers, UI zones, and types:
+Modular clean structure separating logic, API handlers, UI zones, and types:
 - `api/analyze.ts`: Vercel serverless handler with zero `../src/` cross-imports.
 - `src/logic/engine.ts`: Pure deterministic engine.
 - `src/logic/pii.ts`: Local PII scrubber.
@@ -29,7 +29,8 @@ Modular 14-file structure separating logic, API handlers, UI zones, and types:
 - **Zero Login Wall:** Opens straight into Incognito HTTP 200 with instant preset simulations.
 
 ## 5. Efficiency & Caching
-- **Single-Call Fast Hybrid Pipeline:** 2–5s round trip with hard 22s server timeout and multi-key pool rotation.
+- **Single-Call Fast Hybrid Pipeline:** 2–5s round trip with a 20s `Promise.race` server timeout, 20s client `AbortController`, and multi-key pool rotation.
+- **Dual-Layer Caching:** Client-side SHA-256 `sessionStorage` cache plus bounded 100-entry 60s server memory cache (`Cache-Control: private, no-store`).
 - **Client-Side Live Recalc:** What-If controls update the 24-hour SVG curve in 1ms without re-calling Gemini.
 - **Lightweight Bundle:** Clean production bundle under 10 MB.
 

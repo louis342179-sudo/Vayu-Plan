@@ -207,17 +207,21 @@ export default async function handler(req: Request, res: Response) {
     });
   }
 
+  const deadlineMs = Date.now() + 21000;
   const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.7-flash'];
   const imagePartData = parseScreenshotDataUrl(body.screenshotDataUrl);
   let lastError: unknown = null;
 
   for (let keyIdx = 0; keyIdx < apiKeys.length; keyIdx++) {
-    if (clientClosed) break;
+    if (clientClosed || Date.now() >= deadlineMs - 2500) break;
     const apiKey = apiKeys[keyIdx];
     const ai = new GoogleGenAI({ apiKey });
 
     for (const modelName of models) {
-      if (clientClosed) break;
+      if (clientClosed || Date.now() >= deadlineMs - 2500) break;
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs < 2500) break;
+      const timeoutLimit = Math.min(10000, remainingMs - 500);
 
       const systemInstruction = `You are a structured extraction parser for VayuPlan (Indian urban air quality planner).
 Extract hazards, primary mask grade, primary indoor control (mutually exclusive), AQI value/scale (from screenshot if attached, otherwise from user input), and 3 concise Devanagari Hindi action bullets.
@@ -255,7 +259,7 @@ ${body.routineText || '(none)'}
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
       try {
         const timeoutPromise = new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => reject(new Error('Gemini request timed out after 20s')), 20_000);
+          timeoutId = setTimeout(() => reject(new Error(`Gemini request timed out after ${timeoutLimit}ms`)), timeoutLimit);
         });
 
         const apiPromise = ai.models.generateContent({
