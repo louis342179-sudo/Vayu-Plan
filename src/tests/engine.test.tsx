@@ -255,7 +255,7 @@ describe('VayuPlan Deterministic, Security, API & UI Tests', () => {
           hourly: { pm2_5: Array.from({ length: 24 }, (_, h) => 100 + h * 5) },
         }),
       } as Response;
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
 
     try {
       const cities = await fetchLiveCitySearch('Gurugram');
@@ -302,7 +302,7 @@ describe('VayuPlan Deterministic, Security, API & UI Tests', () => {
           current: { pm2_5: null, us_aqi: 200 },
           hourly: { pm2_5: [] },
         }),
-      } as Response)) as typeof fetch;
+      } as Response)) as unknown as typeof fetch;
 
     try {
       await expect(fetchLiveAirQuality(28.46, 77.03)).rejects.toThrow('Live station PM2.5 unavailable');
